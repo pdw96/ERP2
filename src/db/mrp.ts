@@ -5,6 +5,7 @@ import { ITEM_TYPES } from "@/lib/master-codes";
 import { PAGE_SIZE } from "@/lib/stock-query";
 import { koreaToday } from "@/lib/today";
 import { addWeeks, EDIT_WEEKS, mondayOf, PAGE_WEEKS, pageWeeks } from "@/lib/weeks";
+import { NO_CALENDAR } from "@/lib/work-calendar";
 import { first, limitMessage, type Params } from "./master-shared";
 import { mpsSupplyIn } from "./mps";
 import {
@@ -232,7 +233,16 @@ export async function runMrpIn(tx: Db, now: Date, today: string = koreaToday(now
     .where(eq(mrpSettingsTable.id, 1));
   const dueWeekday = setting?.dueWeekday ?? 1;
 
-  const plan = planMrp({ today, dueWeekday, weeks, items: all, bomLines: await runBomLines(tx), available, mps });
+  const plan = planMrp({
+    today,
+    dueWeekday,
+    weeks,
+    items: all,
+    bomLines: await runBomLines(tx),
+    available,
+    mps,
+    calendar: NO_CALENDAR,
+  });
   if (overOrderLimit(plan.orders.length)) return { ok: false, formError: OVER_ORDERS };
   if (plan.pegs.length > MRP_PEG_LIMIT) return { ok: false, formError: OVER_PEGS };
   // 넣을 수량이 numeric(15,3) 의 끝을 넘으면 쓰기 전에 거절한다 — 넘는 채로 넣으면 22003 오류가 나 「잠시 뒤 다시」로 보인다.

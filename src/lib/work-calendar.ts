@@ -11,6 +11,9 @@ export type WorkCalendar = {
   days: ReadonlyMap<string, boolean>;
 };
 
+/** 쉬는 요일도 예외도 없는 캘린더 — 날마다 근무일. */
+export const NO_CALENDAR: WorkCalendar = { offWeekdays: [], days: new Map() };
+
 /** 근무일을 찾으려 하루씩 옮기는 가장 큰 횟수 — 근무일을 만날 때마다 다시 센다(연이어 근무일이 없는 날의 수). */
 export const WORKDAY_SEARCH_LIMIT = 400;
 
