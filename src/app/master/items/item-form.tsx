@@ -315,7 +315,12 @@ function Fields(props: Props & { values: ItemValues; errors: ItemErrors }) {
 
       <Section title="계획 정보" note="MRP 가 씁니다. 수량은 품목의 단위로, 소수 셋째 자리까지.">
         <div className="grid gap-6 sm:grid-cols-2">
-          <Field field="leadTimeDays" label="리드타임" error={errors.leadTimeDays} hint="0 ~ 365">
+          <Field
+            field="leadTimeDays"
+            label="리드타임"
+            error={errors.leadTimeDays}
+            hint="0 ~ 365 · 생산은 근무 캘린더의 근무일, 구매는 달력일"
+          >
             <Input
               field="leadTimeDays"
               defaultValue={v.leadTimeDays}

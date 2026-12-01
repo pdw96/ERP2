@@ -5,7 +5,7 @@ import { ITEM_TYPES } from "@/lib/master-codes";
 import { PAGE_SIZE } from "@/lib/stock-query";
 import { koreaToday } from "@/lib/today";
 import { addWeeks, EDIT_WEEKS, mondayOf, PAGE_WEEKS, pageWeeks } from "@/lib/weeks";
-import { NO_CALENDAR } from "@/lib/work-calendar";
+import { NoWorkdayError } from "@/lib/work-calendar";
 import { first, limitMessage, type Params } from "./master-shared";
 import { mpsSupplyIn } from "./mps";
 import {
@@ -25,9 +25,10 @@ import { canon, canonText } from "./sales-plans";
 import { milliOf } from "./stock";
 import { availableByItem } from "./stock-status";
 import type { Db } from "./types";
+import { loadWorkCalendar } from "./work-calendar";
 
 // MRP 의 완성일 기준 요일 설정과 그 이력, [MRP 실행](메뉴 「MRP」).
-// - 실행은 한 트랜잭션에서 품목 · BOM · 가용재고 · MPS 공급량 · 기준 요일을 한 스냅숏으로 읽어 planMrp 를 돌리고, 지난 실행의 결과(계획오더 ·
+// - 실행은 한 트랜잭션에서 품목 · BOM · 가용재고 · MPS 공급량 · 기준 요일 · 근무 캘린더를 한 스냅숏으로 읽어 planMrp 를 돌리고, 지난 실행의 결과(계획오더 ·
 //   품목 머리 · 총소요)를 지운 뒤 새 결과를 넣는다. 실행 줄은 지우지 않는다 — 같은 날의 seq_end 가 계획오더 번호의 일련을 잇는다(밤 되돌림이 비움).
 
 /** 완성일 기준 요일을 바꾼 이력 전체의 등록 상한 — 매일 밤 되돌림이 비운다. */
@@ -203,9 +204,9 @@ async function insertInChunks<T>(rows: T[], insert: (part: T[]) => Promise<unkno
 
 /**
  * [MRP 실행] — 부르는 쪽이 트랜잭션(REPEATABLE READ)을 열고 lockMrp 를 쥔 뒤 부른다. today 는 실행한 날(한국 시각)이고 번호 · 늦음이 그날에 기댄다.
- * 실행 기록 상한 → 읽기 · 계산 → 계획오더 상한 → 페깅 줄 상한(MRP_PEG_LIMIT) · 수량 끝 차례로 보고, 거절이면 아무것도 쓰지 않는다. 그 밖에는 지난
- * 실행들의 페깅 · 계획오더 · 품목 머리 · 총소요를 지우고(페깅을 먼저 — 계획오더를 가리킨다), 실행 한 줄 → 계획오더(planMrp 의 차례대로, 그날
- * 실행들의 seq_end 최댓값 + 1 부터 번호) → 페깅(계획오더 id 가 있어야 한다) → 품목 머리 → 총소요를 넣는다.
+ * 실행 기록 상한 → 읽기 · 계산(근무일이 없으면 거절) → 계획오더 상한 → 페깅 줄 상한(MRP_PEG_LIMIT) · 수량 끝 차례로 보고, 거절이면 아무것도
+ * 쓰지 않는다. 그 밖에는 지난 실행들의 페깅 · 계획오더 · 품목 머리 · 총소요를 지우고(페깅을 먼저 — 계획오더를 가리킨다), 실행 한 줄 →
+ * 계획오더(planMrp 의 차례대로, 그날 실행들의 seq_end 최댓값 + 1 부터 번호) → 페깅(계획오더 id 가 있어야 한다) → 품목 머리 → 총소요를 넣는다.
  * 계산이 던지면(BOM 순환 · 없는 품목) 잡지 않는다 — 트랜잭션이 되돌아간다.
  */
 export async function runMrpIn(tx: Db, now: Date, today: string = koreaToday(now)): Promise<MrpRunResult> {
@@ -232,17 +233,19 @@ export async function runMrpIn(tx: Db, now: Date, today: string = koreaToday(now
     .from(mrpSettingsTable)
     .where(eq(mrpSettingsTable.id, 1));
   const dueWeekday = setting?.dueWeekday ?? 1;
+  // 근무 캘린더도 같은 스냅숏에서 읽는다(설정 → 예외). 캘린더 잠금(lockWorkCalendar)은 쥐지 않는다 — REPEATABLE READ 스냅숏이라
+  // 그사이 캘린더 저장이 끼어도 한 모습으로 읽고, 저장을 막지 않는다.
+  const calendar = await loadWorkCalendar(tx);
+  const bom = await runBomLines(tx);
 
-  const plan = planMrp({
-    today,
-    dueWeekday,
-    weeks,
-    items: all,
-    bomLines: await runBomLines(tx),
-    available,
-    mps,
-    calendar: NO_CALENDAR,
-  });
+  let plan;
+  try {
+    plan = planMrp({ today, dueWeekday, weeks, items: all, bomLines: bom, available, mps, calendar });
+  } catch (e) {
+    // 근무일을 못 찾으면(쉬는 요일 · 휴무가 상한을 넘게 이어짐) 쓰기 전에 거절한다 — 지난 결과가 그대로 남는다.
+    if (e instanceof NoWorkdayError) return { ok: false, formError: e.message };
+    throw e;
+  }
   if (overOrderLimit(plan.orders.length)) return { ok: false, formError: OVER_ORDERS };
   if (plan.pegs.length > MRP_PEG_LIMIT) return { ok: false, formError: OVER_PEGS };
   // 넣을 수량이 numeric(15,3) 의 끝을 넘으면 쓰기 전에 거절한다 — 넘는 채로 넣으면 22003 오류가 나 「잠시 뒤 다시」로 보인다.
@@ -306,6 +309,7 @@ export async function runMrpIn(tx: Db, now: Date, today: string = koreaToday(now
           noBom: o.noBom,
           mpsWeek: o.mpsWeek,
           mpsFixed: o.mpsFixed,
+          receiptWeek: o.receiptWeek,
         })),
       )
       .returning({ id: mrpPlannedOrders.id, number: mrpPlannedOrders.number });
@@ -548,8 +552,8 @@ function cellText(q: Milli): string | null {
 
 /**
  * 가장 새 실행의 품목별 MRP 표 한 쪽(13주) — 줄은 그 실행의 품목 머리 전부(코드 차례).
- * 입고 = 그 주에 완성일이, 착수 = 시작일이 드는 계획오더 수량 합. 예상재고는 보이는 쪽이 뒤여도 실행 주부터 이어서
- * 「가용재고 + 입고 − 총소요」로 셈한다(완제품은 총소요 · 예상재고 없음). 칸의 0 은 null.
+ * 입고 = 입고 주(완제품은 MPS 주, 아래 품목은 모자란 주 — 생산 완성일이 휴무로 다른 주에 가도)가, 착수 = 시작일이 드는 계획오더 수량 합.
+ * 예상재고는 보이는 쪽이 뒤여도 실행 주부터 이어서 「가용재고 + 입고 − 총소요」로 셈한다(완제품은 총소요 · 예상재고 없음). 칸의 0 은 null.
  */
 export async function openMrpGrid(
   db: Db,
@@ -586,14 +590,16 @@ export async function openMrpGrid(
 
     // 품목 × 주의 합 — 입고 · 총소요는 실행 주부터 보이는 마지막 주까지, 착수는 보이는 주만.
     const key = (itemId: number, week: string) => `${itemId}|${week}`;
-    const dueWeek = sql<string>`date_trunc('week', ${mrpPlannedOrders.dueDate}::timestamp)::date::text`;
+    const receiptWeek = sql<string>`${mrpPlannedOrders.receiptWeek}::text`;
     const startWeek = sql<string>`date_trunc('week', ${mrpPlannedOrders.startDate}::timestamp)::date::text`;
     const sumQty = sql<string>`sum(${mrpPlannedOrders.qty})::text`;
     const receiptRows = await tx
-      .select({ itemId: mrpPlannedOrders.itemId, week: dueWeek, qty: sumQty })
+      .select({ itemId: mrpPlannedOrders.itemId, week: receiptWeek, qty: sumQty })
       .from(mrpPlannedOrders)
-      .where(and(eq(mrpPlannedOrders.runId, run.id), sql`${dueWeek} between ${runWeek} and ${last}`))
-      .groupBy(mrpPlannedOrders.itemId, dueWeek);
+      .where(
+        and(eq(mrpPlannedOrders.runId, run.id), sql`${mrpPlannedOrders.receiptWeek} between ${runWeek} and ${last}`),
+      )
+      .groupBy(mrpPlannedOrders.itemId, mrpPlannedOrders.receiptWeek);
     const releaseRows = await tx
       .select({ itemId: mrpPlannedOrders.itemId, week: startWeek, qty: sumQty })
       .from(mrpPlannedOrders)

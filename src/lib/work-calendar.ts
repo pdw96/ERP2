@@ -1,5 +1,4 @@
-import { addDays, WEEKDAY_NAMES } from "./mrp-calc";
-import { fromMs, toMs } from "./weeks";
+import { addDays, fromMs, toMs, WEEKDAY_NAMES } from "./weeks";
 
 // 근무 캘린더 — 쉬는 요일과 날짜별 예외로 그날이 근무일인지 가르고, 근무일을 찾고, 입력을 검사한다.
 // 날짜는 `YYYY-MM-DD` 글자고, 계산은 UTC(Date.UTC)로만 한다. 요일은 1(월) ~ 7(일).

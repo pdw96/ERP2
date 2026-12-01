@@ -274,6 +274,7 @@ describe("planMrp", () => {
       lateDays: 0,
       mpsWeek: "2026-12-21",
       mpsFixed: false,
+      receiptWeek: "2026-12-21",
     });
     expect(only(orders, 2)).toMatchObject({
       kind: "MAKE",
@@ -424,6 +425,7 @@ describe("planMrp", () => {
         lateDays: 14,
         mpsWeek: null,
         mpsFixed: null,
+        receiptWeek: "2026-11-23",
       },
     ]);
     expect(items).toEqual([{ itemId: 7, fromMps: false, available: m(30), safety: m(50), gross: new Map() }]);
@@ -531,6 +533,35 @@ describe("planMrp", () => {
       expect(items).toEqual([{ itemId: 1, fromMps: true, available: m(0), safety: m(0), gross: new Map() }]);
     });
 
+    it("입고 주(receiptWeek) — 완제품은 MPS 주, 완성일이 휴무로 전 주(일요일)에 넘어가도 그대로다", () => {
+      // 기준 요일 월 · 쉬는 요일 없음 · 12-14(월) 휴무 → 완성 12-13(일)은 전 주지만 입고는 모자란 주 12-14
+      const { orders } = plan({
+        calendar: { offWeekdays: [], days: new Map([["2026-12-14", false]]) },
+        items: chainItems,
+        bomLines: chainLines,
+        mps: [{ itemId: 1, week: "2026-12-14", qty: m(10), fixed: false }],
+      });
+      expect(only(orders, 1)).toMatchObject({ dueDate: "2026-12-13", receiptWeek: "2026-12-14" });
+      expect(mondayOf(only(orders, 1).dueDate)).toBe("2026-12-07");
+      // 아래 품목은 넷팅 주 — 필요일(윗 시작일 12-10)이 든 주
+      expect(only(orders, 2)).toMatchObject({ dueDate: "2026-12-10", receiptWeek: "2026-12-07" });
+      expect(only(orders, 3)).toMatchObject({ kind: "BUY", receiptWeek: "2026-12-07" });
+    });
+
+    it("입고 주 — 오늘부터 그 주 끝까지 휴무여서 아래 생산 품목의 완성일이 다음 주로 가도 입고는 넷팅 주(이번 주)다", () => {
+      // 11-24(화, 오늘) ~ 11-29(일) 휴무 → 첫 근무일 11-30(월). 안전재고 미달 메움은 이번 주(11-23)에 모자란다.
+      const holidays = ["2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29"];
+      const { orders } = plan({
+        calendar: { offWeekdays: [], days: new Map(holidays.map((d) => [d, false])) },
+        items: [
+          item(2, "SF-0001", { safety: m(10), leadTimeDays: 1 }),
+          item(3, "RM-0001", { procurement: "BUY", safety: m(10), leadTimeDays: 2 }),
+        ],
+      });
+      expect(only(orders, 2)).toMatchObject({ dueDate: "2026-11-30", receiptWeek: "2026-11-23" });
+      expect(only(orders, 3)).toMatchObject({ dueDate: "2026-11-24", receiptWeek: "2026-11-23" });
+    });
+
     it("오늘이 휴무면 생산은 다음 근무일로, 구매는 오늘 그대로", () => {
       // 오늘 11-24(화) 예외 휴무 — 안전재고 미달 메움은 첫 주(완성 11-23 → 오늘)
       const { orders } = plan({
@@ -548,6 +579,19 @@ describe("planMrp", () => {
       });
       expect(only(orders, 3)).toMatchObject(scheduleOf("2026-11-23", 2, TODAY));
       expect(only(orders, 3)).toMatchObject({ dueDate: "2026-11-24", startDate: "2026-11-24", lateDays: 2 });
+    });
+
+    it("빈 캘린더면 입고 주는 완성일이 든 주다(지금과 같음)", () => {
+      const { orders } = plan({
+        items: chainItems,
+        bomLines: chainLines,
+        mps: [
+          { itemId: 1, week: "2026-12-14", qty: m(10), fixed: false },
+          { itemId: 1, week: "2027-01-04", qty: m(10), fixed: false },
+        ],
+      });
+      expect(orders.length).toBeGreaterThan(3);
+      for (const o of orders) expect(o.receiptWeek).toBe(mondayOf(o.dueDate));
     });
 
     it("근무일이 없으면 NoWorkdayError 를 던진다", () => {

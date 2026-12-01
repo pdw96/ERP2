@@ -1060,6 +1060,8 @@ export const mrpPlannedOrders = pgTable(
     // 완제품(MPS) 계획오더가 덮는 MPS 칸의 주(월요일)와 고정 여부 — 완제품이 아니면 null.
     mpsWeek: date("mps_week", { mode: "string" }),
     mpsFixed: boolean("mps_fixed"),
+    // 입고 주(월요일) — MRP 표가 입고를 보이는 주. 완제품은 MPS 주, 아래 품목은 넷팅에서 모자란 주(생산 완성일이 휴무로 다른 주에 가도, ADR 0041).
+    receiptWeek: date("receipt_week", { mode: "string" }).notNull(),
   },
   (t) => [
     index("mrp_planned_orders_run_idx").on(t.runId),
@@ -1067,6 +1069,7 @@ export const mrpPlannedOrders = pgTable(
     check("mrp_planned_orders_kind", sql`${t.kind} in ('MAKE', 'BUY')`),
     check("mrp_planned_orders_qty", sql`${t.qty} > 0`),
     check("mrp_planned_orders_late_days", sql`${t.lateDays} >= 0`),
+    check("mrp_planned_orders_receipt_week_monday", sql`extract(isodow from ${t.receiptWeek}) = 1`),
   ],
 );
 

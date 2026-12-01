@@ -225,6 +225,13 @@
       "when": 1796116735664,
       "tag": "0031_work_calendar_values",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796122485087,
+      "tag": "0032_mrp_receipt_week",
+      "breakpoints": true
     }
   ]
 }
