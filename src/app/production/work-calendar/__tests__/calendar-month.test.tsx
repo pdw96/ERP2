@@ -69,9 +69,13 @@ describe("월 달력", () => {
     expect(within(cell("2030-01-02")).queryByRole("link")).toBeNull();
   });
 
-  it("고른 날의 링크는 aria-current", () => {
-    render(<CalendarMonth {...cal} selected="2026-12-16" />);
-    expect(within(cell("2026-12-16")).getByRole("link")).toHaveAttribute("aria-current", "date");
+  it("오늘의 링크는 aria-current=date, 고른 날은 aria-current=true — 둘 다면 date", () => {
+    const { unmount } = render(<CalendarMonth {...cal} selected="2026-12-16" />);
+    expect(within(cell("2026-12-10")).getByRole("link")).toHaveAttribute("aria-current", "date");
+    expect(within(cell("2026-12-16")).getByRole("link")).toHaveAttribute("aria-current", "true");
     expect(within(cell("2026-12-17")).getByRole("link")).not.toHaveAttribute("aria-current");
+    unmount();
+    render(<CalendarMonth {...cal} selected="2026-12-10" />);
+    expect(within(cell("2026-12-10")).getByRole("link")).toHaveAttribute("aria-current", "date");
   });
 });
