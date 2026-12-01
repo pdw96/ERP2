@@ -54,6 +54,20 @@ describe("근무일 찾기", () => {
     );
     expect(workdaysBefore(c2, "2026-08-06", 2)).toBe("2026-08-01");
   });
+  it("긴 리드타임 — 상한은 근무일 사이의 간격이지 옮긴 날 수가 아니다", () => {
+    const c4 = cal([6, 7], []);
+    // 독립 계산 — 하루씩 물러서며 평일만 센다.
+    let ms = Date.UTC(2027, 11, 1);
+    let left = 365;
+    while (left > 0) {
+      ms -= 86400000;
+      const wd = new Date(ms).getUTCDay();
+      if (wd !== 0 && wd !== 6) left--;
+    }
+    expect(workdaysBefore(c4, "2027-12-01", 365)).toBe(new Date(ms).toISOString().slice(0, 10));
+    // 쉬는 요일 여섯 — 7일에 하루만 근무해도 58번째 근무일을 찾는다.
+    expect(() => workdaysBefore(cal([1, 2, 3, 4, 5, 6], []), "2027-12-01", 58)).not.toThrow();
+  });
   it("근무일이 없으면 던진다", () => {
     const days: [string, boolean][] = [];
     for (let i = 0; i < 450; i++) {
@@ -104,6 +118,18 @@ describe("입력 검사", () => {
     expect(day("2026-12-25", "0", "가".repeat(30)).ok).toBe(true);
     expect(day("2026-12-25", "0", "가".repeat(31)).ok).toBe(false);
     expect(day("2026-12-25", "2").ok).toBe(false);
+  });
+  it("이름 길이는 글자(코드 포인트) 수로 센다", () => {
+    expect(day("2026-12-25", "0", "😀".repeat(16)).ok).toBe(true);
+    expect(day("2026-12-25", "0", "가".repeat(31)).ok).toBe(false);
+  });
+  it("이름에 제어 문자가 있으면 거절한다", () => {
+    expect(day("2026-12-25", "0", "설날\u0000")).toEqual({
+      ok: false,
+      formError: "이름에 쓸 수 없는 글자가 있습니다",
+    });
+    expect(day("2026-12-25", "0", "설\u007f날").ok).toBe(false);
+    expect(day("2026-12-25", "0", "설\n날").ok).toBe(false);
   });
   it("고칠 수 있는 끝", () => {
     expect(editableUntil("2026-11-24")).toBe("2029-12-31");

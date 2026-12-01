@@ -11,7 +11,7 @@ export type WorkCalendar = {
   days: ReadonlyMap<string, boolean>;
 };
 
-/** 근무일을 찾으려 하루씩 옮기는 가장 큰 횟수. */
+/** 근무일을 찾으려 하루씩 옮기는 가장 큰 횟수 — 근무일을 만날 때마다 다시 센다(연이어 근무일이 없는 날의 수). */
 export const WORKDAY_SEARCH_LIMIT = 400;
 
 export class NoWorkdayError extends Error {
@@ -54,10 +54,14 @@ export const workdayOnOrAfter = (cal: WorkCalendar, date: string): string => sca
 export function workdaysBefore(cal: WorkCalendar, date: string, n: number): string {
   let d = date;
   let found = 0;
-  for (let i = 0; found < n; i++) {
-    if (i >= WORKDAY_SEARCH_LIMIT) throw new NoWorkdayError();
+  let idle = 0; // 마지막 근무일 뒤로 근무일 없이 옮긴 날 수
+  while (found < n) {
+    if (idle >= WORKDAY_SEARCH_LIMIT) throw new NoWorkdayError();
     d = addDays(d, -1);
-    if (isWorkday(cal, d)) found++;
+    if (isWorkday(cal, d)) {
+      found++;
+      idle = 0;
+    } else idle++;
   }
   return d;
 }
@@ -96,7 +100,10 @@ export function parseCalendarDay(
   if (working !== "1" && working !== "0") return { ok: false, formError: "근무 · 휴무를 고르세요" };
   if (working === "1") return { ok: true, value: { date, working: true, name: null } };
   const trimmed = typeof name === "string" ? name.trim() : "";
-  if (trimmed.length > NAME_MAX) return { ok: false, formError: `이름은 ${NAME_MAX}자까지입니다` };
+  // 제어 문자(U+0000–U+001F · U+007F)는 이름에 못 쓴다.
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) return { ok: false, formError: "이름에 쓸 수 없는 글자가 있습니다" };
+  // DB 의 char_length 처럼 코드 포인트로 센다.
+  if ([...trimmed].length > NAME_MAX) return { ok: false, formError: `이름은 ${NAME_MAX}자까지입니다` };
   return { ok: true, value: { date, working: false, name: trimmed === "" ? null : trimmed } };
 }
 

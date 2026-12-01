@@ -208,6 +208,18 @@ describe("날짜 예외", () => {
     expect((await loadWorkCalendar(db)).days.get("2026-12-19")).toBe(true);
   });
 
+  it("쉬는 요일의 이름 있는 휴무는 진짜 예외다 — 요일과 같음이 아니다", async () => {
+    await saveOffWeekdays(db, ["7"]);
+    await saveCalendarDay(db, { date: "2026-12-20", working: "0", name: "추석 연휴" }, TODAY);
+    const v = await workCalendarView(db, 2026);
+    expect(v.exceptions.find((e) => e.date === "2026-12-20")).toEqual({
+      date: "2026-12-20",
+      working: false,
+      name: "추석 연휴",
+      sameAsWeekday: false,
+    });
+  });
+
   it("지난 날 · 잘못된 입력은 거절한다 — 예외 · 이력 그대로", async () => {
     expect(await saveCalendarDay(db, { date: "2026-02-17", working: "1", name: "" }, TODAY)).toEqual({
       ok: false,

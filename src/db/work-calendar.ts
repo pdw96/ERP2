@@ -58,9 +58,9 @@ export async function loadWorkCalendar(db: Db): Promise<WorkCalendar> {
 export type CalendarException = { date: string; working: boolean; name: string | null; sameAsWeekday: boolean };
 export type CalendarChange = { changedAt: Date; day: string | null; before: string; after: string };
 
-/** 예외의 근무 여부가 그 요일의 규칙(쉬는 요일이 아니면 근무)과 같은가. */
-const sameAsWeekday = (offWeekdays: readonly number[], date: string, working: boolean) =>
-  working === !offWeekdays.includes(isoWeekday(date));
+/** 예외의 근무 여부가 그 요일의 규칙(쉬는 요일이 아니면 근무)과 같은가 — 이름 없는 예외만 「요일과 같음」이다(이름 있는 휴무는 진짜 예외). */
+const sameAsWeekday = (offWeekdays: readonly number[], date: string, working: boolean, name: string | null) =>
+  name === null && working === !offWeekdays.includes(isoWeekday(date));
 
 /** 화면 — 쉬는 요일, 그해의 예외(날짜 차례), 가장 새 이력 20줄과 이력 전체 줄 수. */
 export async function workCalendarView(
@@ -86,7 +86,7 @@ export async function workCalendarView(
   const [{ n }] = await db.select({ n: count() }).from(workCalendarChanges);
   return {
     offWeekdays,
-    exceptions: rows.map((r) => ({ ...r, sameAsWeekday: sameAsWeekday(offWeekdays, r.date, r.working) })),
+    exceptions: rows.map((r) => ({ ...r, sameAsWeekday: sameAsWeekday(offWeekdays, r.date, r.working, r.name) })),
     changes,
     total: n,
   };
@@ -169,7 +169,7 @@ export async function saveCalendarDay(
   return db.transaction(async (tx): Promise<SaveResult> => {
     await lockWorkCalendar(tx);
     const offWeekdays = await offWeekdaysOf(tx);
-    const next = sameAsWeekday(offWeekdays, date, working) && name === null ? null : { working, name };
+    const next = sameAsWeekday(offWeekdays, date, working, name) ? null : { working, name };
     return writeDay(tx, date, next);
   });
 }
