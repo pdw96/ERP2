@@ -13,6 +13,9 @@ import {
   partners,
   processes,
   warehouses,
+  workCalendarChanges,
+  workCalendarDays,
+  workCalendarSettings,
   workCenters,
 } from "@/db/schema";
 import type { Db } from "@/db/types";
@@ -39,7 +42,7 @@ const item = (over: Partial<typeof items.$inferInsert> = {}) => ({
 });
 
 describe("테이블", () => {
-  it("스키마의 테이블은 서른넷이다 — 기준정보 다섯과 공정 · 작업장 · 불량 유형 · 불량 유형의 발생 공정 · 단위 사양 · 번호 규칙 · 번호 규칙의 일련 · 수불 전표 · 수불 줄 · 잔액 · 실사 · 실사 줄 · BOM 머리 · BOM 줄 · BOM 고친 이력 · 라우팅 머리 · 공정 줄 · 투입 자재 · 고친 이력 · 판매계획 · 판매계획 고친 이력 · MPS 고정 칸 · MPS 고친 이력 · MRP 총소요 · 계획오더 · 실행 품목 · 실행 · 설정 이력 · 설정", () => {
+  it("스키마의 테이블은 서른여덟이다 — 기준정보 다섯과 공정 · 작업장 · 불량 유형 · 불량 유형의 발생 공정 · 단위 사양 · 번호 규칙 · 번호 규칙의 일련 · 수불 전표 · 수불 줄 · 잔액 · 실사 · 실사 줄 · BOM 머리 · BOM 줄 · BOM 고친 이력 · 라우팅 머리 · 공정 줄 · 투입 자재 · 고친 이력 · 판매계획 · 판매계획 고친 이력 · MPS 고정 칸 · MPS 고친 이력 · MRP 총소요 · 계획오더 · 실행 품목 · 실행 · 설정 이력 · 설정 · 페깅 · 근무 캘린더 설정 · 예외 · 이력", () => {
     const names = Object.values(schema).filter(isTable).map(getTableName).sort();
     expect(names).toEqual([
       "bom_changes",
@@ -76,6 +79,9 @@ describe("테이블", () => {
       "stock_moves",
       "unit_specs",
       "warehouses",
+      "work_calendar_changes",
+      "work_calendar_days",
+      "work_calendar_settings",
       "work_centers",
     ]);
   });
@@ -446,5 +452,71 @@ describe("MPS 고정 칸 · 고친 이력", () => {
     const none = await rejection(db.insert(mpsChanges).values({ ...base, after: null }));
     expect(none.constraint).toBe("mps_changes_some");
     await db.insert(mpsChanges).values(base);
+  });
+});
+
+describe("근무 캘린더 — 설정 · 예외 · 이력", () => {
+  it("설정은 한 줄(id 1)이고, 쉬는 요일은 1 ~ 7 에서 여섯까지다", async () => {
+    const all = await rejection(
+      db
+        .update(workCalendarSettings)
+        .set({ offWeekdays: [1, 2, 3, 4, 5, 6, 7] })
+        .where(eq(workCalendarSettings.id, 1)),
+    );
+    expect(all.constraint).toBe("work_calendar_settings_off_weekdays_count");
+    const eight = await rejection(
+      db
+        .update(workCalendarSettings)
+        .set({ offWeekdays: [8] })
+        .where(eq(workCalendarSettings.id, 1)),
+    );
+    expect(eight.constraint).toBe("work_calendar_settings_off_weekdays_range");
+    const zero = await rejection(
+      db
+        .update(workCalendarSettings)
+        .set({ offWeekdays: [0] })
+        .where(eq(workCalendarSettings.id, 1)),
+    );
+    expect(zero.constraint).toBe("work_calendar_settings_off_weekdays_range");
+    const two = await rejection(db.insert(workCalendarSettings).values({ id: 2 }));
+    expect(two.constraint).toBe("work_calendar_settings_single");
+    await db
+      .update(workCalendarSettings)
+      .set({ offWeekdays: [1, 2, 3, 4, 5, 6] })
+      .where(eq(workCalendarSettings.id, 1));
+  });
+
+  it("이름은 휴무일에만, 1 ~ 30자 — 근무 + 이름 · 빈 이름 · 31자는 거절한다", async () => {
+    const working = await rejection(
+      db.insert(workCalendarDays).values({ day: "2027-03-02", working: true, name: "특근" }),
+    );
+    expect(working.constraint).toBe("work_calendar_days_name_off_only");
+    const empty = await rejection(db.insert(workCalendarDays).values({ day: "2027-03-02", working: false, name: "" }));
+    expect(empty.constraint).toBe("work_calendar_days_name_length");
+    const long = await rejection(
+      db.insert(workCalendarDays).values({ day: "2027-03-02", working: false, name: "가".repeat(31) }),
+    );
+    expect(long.constraint).toBe("work_calendar_days_name_length");
+    await db.insert(workCalendarDays).values([
+      { day: "2027-03-02", working: false, name: "가".repeat(30) },
+      { day: "2027-03-03", working: true },
+      { day: "2027-03-04", working: false },
+    ]);
+  });
+
+  it("같은 날짜는 둘 두지 못한다", async () => {
+    await db.insert(workCalendarDays).values({ day: "2027-03-02", working: true });
+    const r = await rejection(db.insert(workCalendarDays).values({ day: "2027-03-02", working: false }));
+    expect(r.constraint).toBe("work_calendar_days_pkey");
+  });
+
+  it("이력의 날짜는 비울 수 있고(쉬는 요일), 전 · 후는 비우지 못한다", async () => {
+    await db.insert(workCalendarChanges).values({ day: null, before: "없음", after: "토 · 일" });
+    const r = await rejection(
+      db
+        .insert(workCalendarChanges)
+        .values({ day: "2027-03-02", before: "예외 없음", after: null as unknown as string }),
+    );
+    expect(r.code).toBe("23502");
   });
 });

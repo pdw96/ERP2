@@ -13,6 +13,7 @@ import {
   SAMPLE_SALES_PLAN_CONFIRMED_THROUGH,
   SAMPLE_UNIT_SPECS,
   SAMPLE_WAREHOUSES,
+  SAMPLE_WORK_CALENDAR,
 } from "@/db/sample";
 import { codeGroups, codes, mpsChanges, mpsFixed, salesPlanChanges, salesPlans } from "@/db/schema";
 import type { Db } from "@/db/types";
@@ -344,6 +345,38 @@ describe("샘플 MPS 고정 칸(메뉴 「MPS」)", () => {
       }
     } finally {
       await resetToSample(db, TODAY); // 다음 시험을 위해 샘플 고정 칸을 되돌린다
+    }
+  });
+});
+
+describe("샘플 근무 캘린더(메뉴 「근무 캘린더」)", () => {
+  it("쉬는 요일은 없다 — 교대 근무라 주말에도 돈다", () => {
+    expect(SAMPLE_WORK_CALENDAR.offWeekdays).toEqual([]);
+  });
+
+  it("휴무 예외 열 — 설날 · 설비 정기보수 사흘 · 추석, 2026 · 2027 두 해", () => {
+    expect(SAMPLE_WORK_CALENDAR.holidays.map((h) => [h.date, h.name])).toEqual([
+      ["2026-02-17", "설날"],
+      ["2026-08-03", "설비 정기보수"],
+      ["2026-08-04", "설비 정기보수"],
+      ["2026-08-05", "설비 정기보수"],
+      ["2026-09-25", "추석"],
+      ["2027-02-07", "설날"],
+      ["2027-08-02", "설비 정기보수"],
+      ["2027-08-03", "설비 정기보수"],
+      ["2027-08-04", "설비 정기보수"],
+      ["2027-09-15", "추석"],
+    ]);
+  });
+
+  it("날짜는 있는 날이고 겹치지 않으며, 이름은 앞뒤 공백 없이 1 ~ 30자다", () => {
+    const dates = SAMPLE_WORK_CALENDAR.holidays.map((h) => h.date);
+    expect(new Set(dates).size).toBe(dates.length);
+    for (const h of SAMPLE_WORK_CALENDAR.holidays) {
+      expect(new Date(`${h.date}T00:00:00Z`).toISOString().slice(0, 10), h.date).toBe(h.date);
+      expect(h.name).toBe(h.name.trim());
+      expect(h.name.length).toBeGreaterThanOrEqual(1);
+      expect(h.name.length).toBeLessThanOrEqual(30);
     }
   });
 });

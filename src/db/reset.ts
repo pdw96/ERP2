@@ -20,6 +20,7 @@ import {
   SAMPLE_SALES_PLAN_CONFIRMED_THROUGH,
   SAMPLE_UNIT_SPECS,
   SAMPLE_WAREHOUSES,
+  SAMPLE_WORK_CALENDAR,
   SAMPLE_WORK_CENTERS,
 } from "./sample";
 import {
@@ -57,12 +58,16 @@ import {
   stockMoves,
   unitSpecs,
   warehouses,
+  workCalendarChanges,
+  workCalendarDays,
+  workCalendarSettings,
   workCenters,
 } from "./schema";
 import { lockBom, saveBom } from "./boms";
 import { lockMrp, runMrpIn } from "./mrp";
 import { lockRouting, saveRouting } from "./routings";
 import { lockSalesPlans } from "./sales-plans";
+import { lockWorkCalendar } from "./work-calendar";
 import { cancelMove, lockStock, saveMove } from "./stock";
 import { confirmCount, openCountSheet, saveCount } from "./stock-counts";
 import type { Db } from "./types";
@@ -77,6 +82,10 @@ export const RESET_TABLES = [
   "mrp_run_items",
   "mrp_setting_changes",
   "mrp_settings",
+  // 근무 캘린더는 설정을 앞에 — 읽기가 설정 → 예외 차례로 읽으므로 TRUNCATE 도 그 차례로 잠가 서로 기다려 얽히지 않는다.
+  "work_calendar_settings",
+  "work_calendar_days",
+  "work_calendar_changes",
   "mps_changes",
   "mps_fixed",
   "sales_plan_changes",
@@ -126,6 +135,8 @@ export async function resetToSample(db: Db, today: string = koreaToday()): Promi
     // MRP 도 같다 — 완성일 기준 요일 저장 · MRP 실행이 쥐는 잠금이라, 비우기 전에 쥐어 그들과 같은 차례(… → 판매계획 → MRP)를 지킨다.
     // MRP 실행은 이 잠금 하나만 쥐고(앞의 잠금들을 쥐지 않는다) 표를 읽으므로 서로 기다려 막히지 않는다.
     await lockMrp(tx);
+    // 근무 캘린더도 같다 — 쉬는 요일 · 예외 저장이 쥐는 잠금이라, 비우기 전에 쥐어 저장과 같은 차례(… → MRP → 근무 캘린더)를 지킨다.
+    await lockWorkCalendar(tx);
     await tx.execute(sql.raw(`truncate table ${RESET_TABLES.map((t) => `"${t}"`).join(", ")} restart identity`));
     await tx.insert(codeGroups).values(SAMPLE_CODE_GROUPS);
     await tx.insert(codes).values(SAMPLE_CODES);
@@ -174,6 +185,11 @@ export async function resetToSample(db: Db, today: string = koreaToday()): Promi
     await insertSampleMps(tx, today);
     // MRP 설정은 줄 하나(id 1) — 처음 값(월요일)으로 다시 넣는다. 설정 이력은 비워 둔다.
     await tx.insert(mrpSettings).values({ id: 1 });
+    // 근무 캘린더 — 설정 한 줄(샘플의 쉬는 요일)과 샘플 휴무 예외를 넣는다. 고친 이력은 비워 둔다. MRP 실행보다 앞에 넣는다.
+    await tx.insert(workCalendarSettings).values({ id: 1, offWeekdays: [...SAMPLE_WORK_CALENDAR.offWeekdays] });
+    await tx
+      .insert(workCalendarDays)
+      .values(SAMPLE_WORK_CALENDAR.holidays.map((h) => ({ day: h.date, working: false, name: h.name })));
     // 샘플을 다 넣은 뒤 MRP 를 한 번 실행한다 — 데모에 계획오더가 늘 있다(그날 일련 001 부터). 상한에 걸릴 샘플이 아니므로 거절이면 던진다.
     const mrp = await runMrpIn(tx, new Date(), today);
     if (!mrp.ok) throw new Error(`샘플 MRP 실행 실패: ${mrp.formError}`);
@@ -203,7 +219,10 @@ export async function resetToSample(db: Db, today: string = koreaToday()): Promi
         | typeof mrpRunItems
         | typeof mrpRuns
         | typeof mrpSettingChanges
-        | typeof mrpSettings,
+        | typeof mrpSettings
+        | typeof workCalendarSettings
+        | typeof workCalendarDays
+        | typeof workCalendarChanges,
     ) => (await tx.select({ n: count() }).from(t))[0].n;
     return {
       mrp_gross: await n(mrpGross),
@@ -213,6 +232,9 @@ export async function resetToSample(db: Db, today: string = koreaToday()): Promi
       mrp_runs: await n(mrpRuns),
       mrp_setting_changes: await n(mrpSettingChanges),
       mrp_settings: await n(mrpSettings),
+      work_calendar_settings: await n(workCalendarSettings),
+      work_calendar_days: await n(workCalendarDays),
+      work_calendar_changes: await n(workCalendarChanges),
       mps_changes: await n(mpsChanges),
       mps_fixed: await n(mpsFixed),
       sales_plan_changes: await n(salesPlanChanges),

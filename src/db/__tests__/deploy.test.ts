@@ -19,6 +19,7 @@ import {
   SAMPLE_ROUTINGS,
   SAMPLE_SALES_PLANS,
   SAMPLE_UNIT_SPECS,
+  SAMPLE_WORK_CALENDAR,
   SAMPLE_WORK_CENTERS,
 } from "@/db/sample";
 import {
@@ -46,6 +47,9 @@ import {
   stockMoves,
   unitSpecs,
   warehouses,
+  workCalendarChanges,
+  workCalendarDays,
+  workCalendarSettings,
   workCenters,
 } from "@/db/schema";
 import { emptyDb } from "./pglite";
@@ -98,6 +102,9 @@ const TABLES = [
   "stock_moves",
   "unit_specs",
   "warehouses",
+  "work_calendar_changes",
+  "work_calendar_days",
+  "work_calendar_settings",
   "work_centers",
 ];
 
@@ -109,15 +116,15 @@ async function tableNames(h: Awaited<ReturnType<typeof emptyDb>>) {
 }
 
 describe("마이그레이션과 첫 샘플 데이터", () => {
-  it("빈 DB 에 적용하면 테이블 서른다섯이 생기고 샘플 데이터(샘플 수불 · 실사 · BOM 까지)가 들어간다", async () => {
+  it("빈 DB 에 적용하면 테이블 서른여덟이 생기고 샘플 데이터(샘플 수불 · 실사 · BOM 까지)가 들어간다", async () => {
     const h = await fresh();
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(await tableNames(h)).toEqual(TABLES);
     expect(await h.db.select().from(codeGroups)).toHaveLength(10);
-    expect(log[0]).toMatch(/^마이그레이션: 적용된 것 30개 — 이번에 30개 적용$/);
+    expect(log[0]).toMatch(/^마이그레이션: 적용된 것 32개 — 이번에 32개 적용$/);
     expect(log[1]).toMatch(
-      /^샘플 데이터: 빈 DB 라 넣었다 — mrp_gross [1-9]\d* · mrp_pegs [1-9]\d* · mrp_planned_orders [1-9]\d* · mrp_run_items [1-9]\d* · mrp_runs 1 · mrp_setting_changes 0 · mrp_settings 1 · mps_changes 0 · mps_fixed 2 · sales_plan_changes 0 · sales_plans 66 · routing_changes 32 · routing_materials 14 · routing_steps 14 · routings 4 · bom_changes 20 · bom_lines 16 · boms 4 · stock_count_lines 12 · stock_counts 2 · stock_balances 24 · stock_move_lines 32 · stock_moves 11 · items 14 · /,
+      /^샘플 데이터: 빈 DB 라 넣었다 — mrp_gross [1-9]\d* · mrp_pegs [1-9]\d* · mrp_planned_orders [1-9]\d* · mrp_run_items [1-9]\d* · mrp_runs 1 · mrp_setting_changes 0 · mrp_settings 1 · work_calendar_settings 1 · work_calendar_days 10 · work_calendar_changes 0 · mps_changes 0 · mps_fixed 2 · sales_plan_changes 0 · sales_plans 66 · routing_changes 32 · routing_materials 14 · routing_steps 14 · routings 4 · bom_changes 20 · bom_lines 16 · boms 4 · stock_count_lines 12 · stock_counts 2 · stock_balances 24 · stock_move_lines 32 · stock_moves 11 · items 14 · /,
     );
   });
 
@@ -130,7 +137,7 @@ describe("마이그레이션과 첫 샘플 데이터", () => {
     const log: string[] = [];
     await prepareDatabase(h.db, { ...quiet, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 0개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 0개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(await tableNames(h)).toEqual(TABLES);
@@ -201,7 +208,7 @@ describe("마이그레이션 0001 · 0002 — 거래처의 국가(PR G)", () => 
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 29개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 31개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(
@@ -254,7 +261,7 @@ describe("마이그레이션 0003 · 0004 — 품목 · 거래처의 설명용 �
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 27개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 29개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(
@@ -351,7 +358,7 @@ describe("마이그레이션 0005 · 0006 — 단위 사양(조각 「재고 수
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 25개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 27개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     // 마이그레이션이 넣은 단위 · 사양은 샘플 데이터와 같다 — 매일 밤 되돌린 뒤와 어긋나지 않게.
@@ -434,7 +441,7 @@ describe("마이그레이션 0007 · 0008 — 번호 규칙 · 품목의 재고 
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 23개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 25개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
 
@@ -567,7 +574,7 @@ describe("마이그레이션 0009 — 품목의 기본 창고가 불량창고를
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 21개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 23개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     const [rm] = await h.db.select().from(items).where(eq(items.code, "RM-0001"));
@@ -591,7 +598,7 @@ describe("마이그레이션 0010 · 0011 — 수불 유형 · 조정 사유와 
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 20개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 22개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     const groups = await h.db
@@ -634,7 +641,7 @@ describe("마이그레이션 0012 — 재고 실사 표(조각 「재고 수불�
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 18개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 20개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(await tableNames(h)).toEqual(TABLES);
@@ -655,7 +662,7 @@ describe("마이그레이션 0013 — BOM 표(조각 「BOM」 PR A)", () => {
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 17개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 19개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(await tableNames(h)).toEqual(TABLES);
@@ -675,7 +682,7 @@ describe("마이그레이션 0014 — BOM 고친 이력 표(조각 「BOM」 PR 
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 16개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 18개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(await tableNames(h)).toEqual(TABLES);
@@ -710,7 +717,7 @@ describe("마이그레이션 0015 · 0016 — 공정 표 · 샘플 공정(메뉴
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 15개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 17개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(await tableNames(h)).toEqual(TABLES);
@@ -781,7 +788,7 @@ describe("마이그레이션 0017 · 0018 — 작업장 표 · 샘플 작업장(
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 13개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 15개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(await tableNames(h)).toEqual(TABLES);
@@ -865,7 +872,7 @@ describe("마이그레이션 0019 · 0020 — 불량 유형 표 · 샘플 불량
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 11개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 13개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(await tableNames(h)).toEqual(TABLES);
@@ -1002,7 +1009,7 @@ describe("마이그레이션 0021 · 0022 — 라우팅 표 · 샘플 라우팅(
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 8개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 10개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(await h.db.select().from(routings)).toHaveLength(4);
@@ -1114,7 +1121,7 @@ describe("마이그레이션 0023 · 0024 — 판매계획 표 · 샘플 판매�
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 6개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 8개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(await h.db.select().from(salesPlans)).toHaveLength(total);
@@ -1297,7 +1304,7 @@ describe("마이그레이션 0027 — 샘플 MPS 고정(메뉴 「MPS」)", () =
     const log: string[] = [];
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
     expect(log).toEqual([
-      "마이그레이션: 적용된 것 30개 — 이번에 3개 적용",
+      "마이그레이션: 적용된 것 32개 — 이번에 5개 적용",
       "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
     ]);
     expect(await cellRows(h)).toEqual(expectedCells());
@@ -1343,5 +1350,68 @@ describe("마이그레이션 0027 — 샘플 MPS 고정(메뉴 「MPS」)", () =
     await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: () => {} });
     expect(await h.db.select().from(mpsFixed)).toHaveLength(SAMPLE_MPS_FIXED.length);
     expect(await h.db.select().from(mpsChanges)).toHaveLength(0);
+  });
+});
+
+describe("마이그레이션 0030 · 0031 — 근무 캘린더 표 · 샘플 휴무(메뉴 「근무 캘린더」)", () => {
+  async function dataDb(applied = 30) {
+    const h = await fresh();
+    await h.migrate(firstMigrations(applied)); // 0029 까지 — 근무 캘린더 표는 아직 없다
+    await h.db.insert(codeGroups).values(SAMPLE_CODE_GROUPS);
+    return h;
+  }
+  type H = Awaited<ReturnType<typeof dataDb>>;
+  const dayRows = async (h: H) =>
+    (await h.db.select().from(workCalendarDays).orderBy(asc(workCalendarDays.day))).map(({ day, working, name }) => [
+      day,
+      working,
+      name,
+    ]);
+  const expectedDays = () => SAMPLE_WORK_CALENDAR.holidays.map((d) => [d.date, false, d.name]);
+
+  it("데이터가 있는 DB — 0030 이 표와 설정 한 줄(쉬는 요일 없음)을, 0031 이 샘플 휴무 열을 넣는다. 이력은 비어 있다", async () => {
+    const h = await dataDb();
+    const log: string[] = [];
+    await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: (l) => log.push(l) });
+    expect(log).toEqual([
+      "마이그레이션: 적용된 것 32개 — 이번에 2개 적용",
+      "샘플 데이터: 이미 데이터가 있어 그대로 둔다",
+    ]);
+    expect(await tableNames(h)).toEqual(TABLES);
+    expect((await h.db.select().from(workCalendarSettings)).map((r) => [r.id, r.offWeekdays])).toEqual([[1, []]]);
+    expect(await dayRows(h)).toEqual(expectedDays());
+    expect(await h.db.select().from(workCalendarChanges)).toHaveLength(0);
+  });
+
+  it("0031 을 다시 돌려도 바뀌지 않는다", async () => {
+    const h = await dataDb();
+    await h.migrate();
+    await h.client.exec(readFileSync("drizzle/0031_work_calendar_values.sql", "utf8"));
+    expect(await dayRows(h)).toEqual(expectedDays());
+  });
+
+  it("방문자가 먼저 넣은 예외가 있으면 넣지 않는다 — 방문자의 예외만 남는다", async () => {
+    const h = await dataDb(31); // 0030 까지 — 표는 있고 샘플 휴무는 아직 없다
+    await h.client.exec(`insert into work_calendar_days (day, working, name) values ('2026-08-04', true, null)`);
+    await h.migrate();
+    expect(await dayRows(h)).toEqual([["2026-08-04", true, null]]);
+  });
+
+  it("0031 의 값은 SAMPLE_WORK_CALENDAR.holidays 와 같다(순서까지, SQL 글자를 읽어 견준다)", () => {
+    const text = readFileSync("drizzle/0031_work_calendar_values.sql", "utf8");
+    const values = [...text.matchAll(/\('(\d{4}-\d{2}-\d{2})', '([^']*)'\)/g)].map((m) => [m[1], m[2]]);
+    expect(values).toEqual(SAMPLE_WORK_CALENDAR.holidays.map((d) => [d.date, d.name]));
+  });
+
+  it("빈 DB — 0031 은 넣지 않고(묶음이 없다), 배포 빌드의 샘플이 설정 · 휴무를 넣는다", async () => {
+    const h = await fresh();
+    await h.migrate();
+    expect(await h.db.select().from(workCalendarDays)).toHaveLength(0);
+    // 설정 한 줄은 0030 이 빈 DB 에도 넣는다(0028 의 mrp_settings 와 같다) — 되돌림이 비우고 다시 넣는다.
+    expect(await h.db.select().from(workCalendarSettings)).toHaveLength(1);
+    await prepareDatabase(h.db, { migrate: () => h.migrate(), lock: true, log: () => {} });
+    expect(await dayRows(h)).toEqual(expectedDays());
+    expect((await h.db.select().from(workCalendarSettings)).map((r) => [r.id, r.offWeekdays])).toEqual([[1, []]]);
+    expect(await h.db.select().from(workCalendarChanges)).toHaveLength(0);
   });
 });

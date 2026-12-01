@@ -16,6 +16,7 @@ import {
   SAMPLE_SALES_PLANS,
   SAMPLE_UNIT_SPECS,
   SAMPLE_WAREHOUSES,
+  SAMPLE_WORK_CALENDAR,
   SAMPLE_WORK_CENTERS,
 } from "@/db/sample";
 import * as schema from "@/db/schema";
@@ -46,6 +47,9 @@ import {
   stockMoves,
   unitSpecs,
   warehouses,
+  workCalendarChanges,
+  workCalendarDays,
+  workCalendarSettings,
   workCenters,
 } from "@/db/schema";
 import { saveMove } from "@/db/stock";
@@ -123,6 +127,15 @@ async function snapshot() {
       delete rest.savedAt;
       return rest;
     }),
+    // 근무 캘린더 — 고친 일시는 되돌린 때라 견주지 않는다.
+    workCalendarSettings: (await db.select().from(workCalendarSettings)).map(({ id, offWeekdays }) => ({
+      id,
+      offWeekdays,
+    })),
+    workCalendarDays: (await db.select().from(workCalendarDays).orderBy(asc(workCalendarDays.day))).map(
+      ({ day, working, name }) => ({ day, working, name }),
+    ),
+    workCalendarChanges: await db.select().from(workCalendarChanges),
   };
 }
 
@@ -176,6 +189,14 @@ describe("매일 밤 되돌림 — 성공 기준 6", () => {
     await db.execute(
       sql`insert into mps_changes (item_id, week_start, before, after, kind) values (1, '2026-11-02', 1, 2, 'EDIT')`,
     );
+    // 근무 캘린더 — 쉬는 요일을 바꾸고, 휴무 하나를 근무로 고치고 하나를 지우고, 예외를 더하고, 이력을 남긴다.
+    await db.execute(sql`update work_calendar_settings set off_weekdays = '{6,7}'`);
+    await db.execute(sql`update work_calendar_days set working = true, name = null where day = '2026-09-25'`);
+    await db.execute(sql`delete from work_calendar_days where day = '2027-02-07'`);
+    await db.execute(
+      sql`insert into work_calendar_days (day, working, name) values ('2027-05-05', false, '방문자 휴무')`,
+    );
+    await db.execute(sql`insert into work_calendar_changes (day, before, after) values (null, '없음', '토 · 일')`);
     await db.execute(sql`update routing_steps set note = '방문자 비고' where seq = 10`);
     await db.execute(sql`delete from routing_materials where item_id = (select id from items where code = 'RM-0002')`);
     await db.execute(sql`delete from routings where item_id = (select id from items where code = 'FG-0002')`);
@@ -210,6 +231,14 @@ describe("매일 밤 되돌림 — 성공 기준 6", () => {
     expect(clean.salesPlanChanges).toHaveLength(0);
     expect(clean.mpsFixed).toHaveLength(SAMPLE_MPS_FIXED.length);
     expect(clean.mpsChanges).toHaveLength(0);
+    // 근무 캘린더 — 설정 한 줄(쉬는 요일 없음)과 샘플 휴무 예외 열, 이력은 비어 있다.
+    expect(clean.workCalendarSettings).toEqual([{ id: 1, offWeekdays: [...SAMPLE_WORK_CALENDAR.offWeekdays] }]);
+    expect(clean.workCalendarSettings[0].offWeekdays).toEqual([]);
+    expect(clean.workCalendarDays).toEqual(
+      SAMPLE_WORK_CALENDAR.holidays.map((h) => ({ day: h.date, working: false, name: h.name })),
+    );
+    expect(clean.workCalendarDays).toHaveLength(10);
+    expect(clean.workCalendarChanges).toHaveLength(0);
     // 되돌림 끝에 MRP 를 한 번 실행한다 — 실행 줄 하나와 그 계획오더 · 품목 머리 · 총소요가 남는다.
     const rowCount = async (
       t: typeof schema.mrpGross | typeof schema.mrpPegs | typeof schema.mrpPlannedOrders | typeof schema.mrpRunItems,
@@ -223,6 +252,9 @@ describe("매일 밤 되돌림 — 성공 기준 6", () => {
       mrp_runs: 1,
       mrp_setting_changes: 0,
       mrp_settings: 1,
+      work_calendar_settings: 1,
+      work_calendar_days: 10,
+      work_calendar_changes: 0,
       mps_changes: clean.mpsChanges.length,
       mps_fixed: clean.mpsFixed.length,
       sales_plan_changes: clean.salesPlanChanges.length,

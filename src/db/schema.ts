@@ -1148,3 +1148,63 @@ export const mrpPegs = pgTable(
     ),
   ],
 );
+
+// ── 근무 캘린더(메뉴 「근무 캘린더」) ───────────────────────────────────────────────
+
+/**
+ * 근무 캘린더 설정 — 줄은 하나(id 1)다. 「쉬는 요일」은 매주 쉬는 요일의 번호(1 월 ~ 7 일)이고, 비면 매일 근무(교대 근무)다.
+ * 일곱을 다 고르면 근무일이 없으므로 여섯까지다.
+ */
+export const workCalendarSettings = pgTable(
+  "work_calendar_settings",
+  {
+    id: integer("id").primaryKey(),
+    offWeekdays: smallint("off_weekdays")
+      .array()
+      .notNull()
+      .default(sql`'{}'`),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    check("work_calendar_settings_single", sql`${t.id} = 1`),
+    check("work_calendar_settings_off_weekdays_range", sql`${t.offWeekdays} <@ '{1,2,3,4,5,6,7}'::smallint[]`),
+    check("work_calendar_settings_off_weekdays_count", sql`cardinality(${t.offWeekdays}) <= 6`),
+  ],
+);
+
+/**
+ * 근무 캘린더의 날짜 예외 — 그날만 쉬는 요일과 달리 근무(true) · 휴무(false)로 정한다. 이름(「설날」 같은)은 휴무일에만 둔다.
+ * 그날의 근무 여부는 예외가 있으면 예외, 없으면 쉬는 요일로 정한다(src/lib/work-calendar.ts).
+ */
+export const workCalendarDays = pgTable(
+  "work_calendar_days",
+  {
+    day: date("day", { mode: "string" }).primaryKey(),
+    working: boolean("working").notNull(),
+    name: text("name"),
+    updatedAt: timestamp("updated_at", { withTimezone: true })
+      .notNull()
+      .defaultNow()
+      .$onUpdate(() => new Date()),
+  },
+  (t) => [
+    check("work_calendar_days_name_off_only", sql`${t.working} = false or ${t.name} is null`),
+    check("work_calendar_days_name_length", sql`${t.name} is null or char_length(${t.name}) between 1 and 30`),
+  ],
+);
+
+/** 근무 캘린더를 고친 이력 — 고칠 때마다 한 줄(전 · 후는 화면에 보이는 글자). 날짜가 비면 쉬는 요일을 바꾼 것이다. 화면에서 고치거나 지우지 못한다. */
+export const workCalendarChanges = pgTable(
+  "work_calendar_changes",
+  {
+    id: id(),
+    changedAt: timestamp("changed_at", { withTimezone: true }).notNull().defaultNow(),
+    day: date("day", { mode: "string" }),
+    before: text("before").notNull(),
+    after: text("after").notNull(),
+  },
+  (t) => [index("work_calendar_changes_changed_at_idx").on(t.changedAt)],
+);
