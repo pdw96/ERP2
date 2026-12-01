@@ -603,6 +603,19 @@ describe("planMrp", () => {
         }),
       ).toThrow(NoWorkdayError);
     });
+    it("실행한 날 이후 첫 근무일이 마지막 계획 주 뒤면 NoWorkdayError — 자품목 소요가 넷팅 밖으로 새지 않게 거절한다", () => {
+      // 오늘부터 380일 연속 휴무 — 근무일 찾기(400일)는 성공하지만 첫 근무일이 마지막 계획 주(52주)를 넘는다
+      const holidays: string[] = [];
+      for (let i = 0; i < 380; i++) holidays.push(addDays(TODAY, i));
+      expect(() =>
+        plan({
+          calendar: { offWeekdays: [], days: new Map(holidays.map((d) => [d, false])) },
+          items: chainItems,
+          bomLines: chainLines,
+          mps: [{ itemId: 1, week: "2026-12-14", qty: m(10), fixed: false }],
+        }),
+      ).toThrow(NoWorkdayError);
+    });
   });
 
   describe("페깅", () => {

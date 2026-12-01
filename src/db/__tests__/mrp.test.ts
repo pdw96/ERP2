@@ -241,7 +241,7 @@ describe("[MRP 실행]", () => {
     const supply = (await mpsSupply(db, addWeeks(W0, 51), TODAY)).filter((s) => s.item === "FG-0001");
     expect(supply.length).toBeGreaterThan(0);
     const fg = (await orders()).filter((o) => o.code === "FG-0001").sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-    // 주는 입고 주 — 완성일이 휴무로 전 주에 넘어가도(샘플의 2027-08-02 설비 정기보수) MPS 주다.
+    // 주는 입고 주 — 완성일이 휴무로 다른 주에 넘어가도 MPS 주다(샘플 MPS 는 2026-12 까지라 이 시험에서 샘플 휴무가 날짜를 옮기진 않는다).
     expect(fg.map((o) => [o.receiptWeek, o.qty, o.kind])).toEqual(supply.map((s) => [s.week, Number(s.qty), "MAKE"]));
   });
 

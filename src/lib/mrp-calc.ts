@@ -2,7 +2,13 @@ import { THOUSAND, ZERO, type Milli } from "./move-input";
 import { lotSize } from "./mps-calc";
 import { addRatio, ceilRatioToMilli, requiredOf, type Ratio } from "./ratio";
 import { addDays, daysBetween, mondayOf } from "./weeks";
-import { workdayOnOrAfter, workdayOnOrBefore, workdaysBefore, type WorkCalendar } from "./work-calendar";
+import {
+  NoWorkdayError,
+  workdayOnOrAfter,
+  workdayOnOrBefore,
+  workdaysBefore,
+  type WorkCalendar,
+} from "./work-calendar";
 
 // 날짜 · 요일 이름은 weeks.ts 가 든다 — 여기서 쓰던 곳이 그대로 읽게 다시 내보낸다(work-calendar.ts 와 서로 부르지 않게 옮김).
 export { addDays, daysBetween, WEEKDAY_NAMES } from "./weeks";
@@ -217,10 +223,22 @@ const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
  */
 export function planMrp(input: MrpInput): MrpPlan {
   const { today, dueWeekday, weeks, items, bomLines, available, mps, calendar } = input;
-  const scheduleFor = (item: MrpItem, due: string): Schedule =>
-    item.procurement === "MAKE"
-      ? productionScheduleOf(due, item.leadTimeDays, today, calendar)
-      : scheduleOf(due, item.leadTimeDays, today);
+  /**
+   * 생산 계획오더가 하나라도 있을 때 한 번 확인한다 — 실행한 날 이후 첫 근무일이 마지막 계획 주(그 주 일요일) 뒤면 생산 시작일이 전부
+   * 계획 기간 밖이라 자품목 총소요가 넷팅을 못 만난다. 그대로 두면 자재가 조용히 빠지므로 근무일이 없을 때와 같게 거절한다.
+   */
+  let horizonChecked = false;
+  const checkHorizon = () => {
+    if (horizonChecked) return;
+    horizonChecked = true;
+    const lastWeek = weeks[weeks.length - 1];
+    if (lastWeek !== undefined && workdayOnOrAfter(calendar, today) > addDays(lastWeek, 6)) throw new NoWorkdayError();
+  };
+  const scheduleFor = (item: MrpItem, due: string): Schedule => {
+    if (item.procurement !== "MAKE") return scheduleOf(due, item.leadTimeDays, today);
+    checkHorizon();
+    return productionScheduleOf(due, item.leadTimeDays, today, calendar);
+  };
   const itemById = new Map(items.map((i) => [i.id, i]));
   const itemOf = (id: number): MrpItem => {
     const found = itemById.get(id);

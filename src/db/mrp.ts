@@ -1,6 +1,6 @@
 import { and, asc, count, desc, eq, inArray, max, sql, type SQL } from "drizzle-orm";
 import { THOUSAND, type Milli } from "@/lib/move-input";
-import { planMrp, type MrpItem } from "@/lib/mrp-calc";
+import { planMrp, type MrpItem, type MrpPlan } from "@/lib/mrp-calc";
 import { ITEM_TYPES } from "@/lib/master-codes";
 import { PAGE_SIZE } from "@/lib/stock-query";
 import { koreaToday } from "@/lib/today";
@@ -238,7 +238,7 @@ export async function runMrpIn(tx: Db, now: Date, today: string = koreaToday(now
   const calendar = await loadWorkCalendar(tx);
   const bom = await runBomLines(tx);
 
-  let plan;
+  let plan: MrpPlan;
   try {
     plan = planMrp({ today, dueWeekday, weeks, items: all, bomLines: bom, available, mps, calendar });
   } catch (e) {
