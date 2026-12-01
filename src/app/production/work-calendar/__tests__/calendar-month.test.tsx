@@ -59,6 +59,8 @@ describe("월 달력", () => {
       "/production/work-calendar?month=2026-12&day=2026-12-10",
     );
     expect(cell("2026-12-10")).toHaveTextContent("오늘");
+    expect(screen.getByRole("link", { name: "2026-12-25(금) 휴무 · 성탄절 — 고치기" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "2026-12-10(목) 근무 · 오늘 — 고치기" })).toBeInTheDocument();
     expect(cell("2026-12-11")).not.toHaveTextContent("오늘");
   });
 

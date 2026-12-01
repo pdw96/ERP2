@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { addDays, WEEKDAY_NAMES } from "@/lib/mrp-calc";
 import { isoWeekday, isWorkday } from "@/lib/work-calendar";
-import { canEditDay, monthLabel, workCalendarHref } from "./paths";
+import { canEditDay, dateWithWeekday, monthLabel, workCalendarHref } from "./paths";
 
 // 월 달력(메뉴 「근무 캘린더」) — 월 ~ 일 일곱 칸의 주 줄. 근무 여부는 isWorkday(예외가 먼저, 없으면 쉬는 요일)로 가른다. 읽기만 한다.
 // - 휴무 칸은 바탕색을 달리하고 「휴무」와 이름을, 쉬는 요일과 달리 근무로 정한 예외는 「근무」를 보인다.
@@ -125,6 +125,7 @@ function DayCell({
       {canEditDay(date, today) ? (
         <Link
           href={workCalendarHref(month, date)}
+          aria-label={`${dateWithWeekday(date)} ${working ? "근무" : "휴무"}${exception?.name ? ` · ${exception.name}` : ""}${isToday ? " · 오늘" : ""} — 고치기`}
           aria-current={selected ? "date" : undefined}
           className={`block h-full min-h-20 p-1.5 hover:bg-safety/20 focus-visible:-outline-offset-2 ${
             selected ? "outline-2 -outline-offset-2 outline-machine" : ""
