@@ -854,3 +854,26 @@ export const SAMPLE_MPS_FIXED: readonly { item: string; offset: number; qty: str
   { item: "FG-0001", offset: 0, qty: "7000" },
   { item: "FG-0001", offset: 1, qty: "9000" },
 ];
+
+/**
+ * 샘플 근무 캘린더(메뉴 「근무 캘린더」) — 교대 근무라 쉬는 요일은 없고, 명절 · 설비 정기보수 날만 휴무 예외로 둔다(2026 · 2027 두 해).
+ * 되돌림이 표에 바로 넣고, 마이그레이션 0031 이 같은 휴무를 데이터가 있는 DB 에 넣는다(시험이 견준다). 고친 이력은 넣지 않는다.
+ */
+export const SAMPLE_WORK_CALENDAR: {
+  offWeekdays: readonly number[];
+  holidays: readonly { date: string; name: string }[];
+} = {
+  offWeekdays: [],
+  holidays: [
+    { date: "2026-02-17", name: "설날" },
+    { date: "2026-08-03", name: "설비 정기보수" },
+    { date: "2026-08-04", name: "설비 정기보수" },
+    { date: "2026-08-05", name: "설비 정기보수" },
+    { date: "2026-09-25", name: "추석" },
+    { date: "2027-02-07", name: "설날" },
+    { date: "2027-08-02", name: "설비 정기보수" },
+    { date: "2027-08-03", name: "설비 정기보수" },
+    { date: "2027-08-04", name: "설비 정기보수" },
+    { date: "2027-09-15", name: "추석" },
+  ],
+};

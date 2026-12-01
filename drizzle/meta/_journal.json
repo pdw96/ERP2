@@ -211,6 +211,20 @@
       "when": 1795541794117,
       "tag": "0029_mrp_pegs",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796116723496,
+      "tag": "0030_work_calendar",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796116735664,
+      "tag": "0031_work_calendar_values",
+      "breakpoints": true
     }
   ]
 }
