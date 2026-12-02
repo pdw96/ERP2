@@ -1,26 +1,21 @@
 import { THOUSAND, ZERO, type Milli } from "./move-input";
 import { lotSize } from "./mps-calc";
 import { addRatio, ceilRatioToMilli, requiredOf, type Ratio } from "./ratio";
-import { fromMs, mondayOf, toMs } from "./weeks";
+import { addDays, daysBetween, mondayOf } from "./weeks";
+import {
+  NoWorkdayError,
+  workdayOnOrAfter,
+  workdayOnOrBefore,
+  workdaysBefore,
+  type WorkCalendar,
+} from "./work-calendar";
+
+// 날짜 · 요일 이름은 weeks.ts 가 든다 — 여기서 쓰던 곳이 그대로 읽게 다시 내보낸다(work-calendar.ts 와 서로 부르지 않게 옮김).
+export { addDays, daysBetween, WEEKDAY_NAMES } from "./weeks";
 
 // MRP 계산 — 날짜(리드타임 · 완성일 · 늦음), 품목 하나의 주별 넷팅, MPS 를 BOM 으로 펼쳐 계획오더를 내는 여러 단계 계산.
-// 화면과 서버가 함께 쓰며 DB 를 보지 않는다.
-// 날짜는 Date.UTC 로만 센다 — 서버의 지역 시각에 기대지 않는다(weeks.ts 와 같다).
-
-const DAY_MS = 86_400_000;
-
-/** 요일 이름 — 1(월) ~ 7(일) 의 차례대로(완성일 기준 요일 `dueWeekday - 1` 로 찾는다). */
-export const WEEKDAY_NAMES = ["월", "화", "수", "목", "금", "토", "일"] as const;
-
-/** date 에서 n일 뒤(음수는 앞). */
-export function addDays(date: string, n: number): string {
-  return fromMs(toMs(date) + n * DAY_MS);
-}
-
-/** to − from (일). */
-export function daysBetween(from: string, to: string): number {
-  return Math.round((toMs(to) - toMs(from)) / DAY_MS);
-}
+// 화면과 서버가 함께 쓰며 DB 를 보지 않는다. 리드타임은 생산이면 근무 캘린더의 근무일, 구매면 달력일로 센다(ADR 0041).
+// 날짜는 Date.UTC 로만 센다 — 서버의 지역 시각에 기대지 않는다(weeks.ts 의 addDays · daysBetween).
 
 /** 그 주(월요일)의 dueWeekday(1 = 월 … 7 = 일) 날짜 — 월요일 + (dueWeekday − 1)일. */
 export function dueDateOf(week: string, dueWeekday: number): string {
@@ -28,21 +23,37 @@ export function dueDateOf(week: string, dueWeekday: number): string {
 }
 
 export type Schedule = {
-  /** 완성일 — 지났으면 오늘(결정 9-1) */
+  /** 완성일 — 지났으면 오늘(결정 9-1). 생산은 근무일로 맞춘다. */
   dueDate: string;
-  /** 완성일 − 리드타임 */
+  /** 완성일 − 리드타임(구매는 달력일, 생산은 근무일) */
   plannedStart: string;
-  /** 실제 시작일 — 계획 시작이 지났으면 오늘 */
+  /** 실제 시작일 — 계획 시작이 지났으면 오늘(생산은 오늘 이후 첫 근무일) */
   startDate: string;
-  /** 계획 시작이 오늘보다 앞선 날수(결정 9) */
+  /** 계획 시작이 오늘보다 앞선 날수 — 달력일(결정 9) */
   lateDays: number;
 };
 
-/** 필요한 날(due) · 리드타임 · 오늘로 완성일 · 시작일 · 늦은 날수를 셈한다. */
+/** 구매 계획오더 — 필요한 날(due) · 리드타임(달력일) · 오늘로 완성일 · 시작일 · 늦은 날수를 셈한다. */
 export function scheduleOf(due: string, leadTimeDays: number, today: string): Schedule {
   const dueDate = due > today ? due : today;
   const plannedStart = addDays(dueDate, -leadTimeDays);
   const startDate = plannedStart > today ? plannedStart : today;
+  const lateDays = Math.max(0, daysBetween(plannedStart, today));
+  return { dueDate, plannedStart, startDate, lateDays };
+}
+
+/**
+ * 생산 계획오더 — 리드타임을 근무 캘린더의 근무일로 센다(ADR 0041). 완성일은 필요한 날이 휴무면 앞 근무일, 그날이 오늘 이후 첫 근무일보다
+ * 앞이면 그 첫 근무일이다. 계획 시작은 완성일에서 근무일을 리드타임 수만큼 거슬러 간 날이고, 늦음은 지금처럼 달력일로 센다.
+ * 쉬는 요일 · 예외가 없으면 scheduleOf 와 같다. 근무일을 못 찾으면 NoWorkdayError.
+ */
+export function productionScheduleOf(due: string, leadTimeDays: number, today: string, cal: WorkCalendar): Schedule {
+  const firstWork = workdayOnOrAfter(cal, today);
+  // due ≤ firstWork 면 due 의 앞 근무일도 firstWork 보다 앞이라 완성일은 firstWork — 지난 날 쪽으로 근무일을 찾지 않는다.
+  // due > firstWork 면 due 의 앞 근무일은 firstWork 를 넘어 거슬러 가지 않는다(firstWork 가 근무일이다).
+  const dueDate = due > firstWork ? workdayOnOrBefore(cal, due) : firstWork;
+  const plannedStart = workdaysBefore(cal, dueDate, leadTimeDays);
+  const startDate = plannedStart > firstWork ? plannedStart : firstWork;
   const lateDays = Math.max(0, daysBetween(plannedStart, today));
   return { dueDate, plannedStart, startDate, lateDays };
 }
@@ -129,6 +140,8 @@ export type MrpInput = {
   available: ReadonlyMap<number, Milli>;
   /** 완제품의 주별 MPS 수량 · 고정 여부 */
   mps: { itemId: number; week: string; qty: Milli; fixed: boolean }[];
+  /** 근무 캘린더 — 생산 계획오더의 리드타임을 근무일로 센다(구매는 쓰지 않음) */
+  calendar: WorkCalendar;
 };
 
 export type MrpOrder = Schedule & {
@@ -140,6 +153,11 @@ export type MrpOrder = Schedule & {
   mpsWeek: string | null;
   /** 그 MPS 칸이 고정인가(그 밖의 계획오더는 null) */
   mpsFixed: boolean | null;
+  /**
+   * 입고 주(월요일) — MRP 표가 입고를 보이는 주. 완제품은 MPS 주, 아래 품목은 넷팅에서 모자란 주다.
+   * 생산 완성일이 휴무로 다른 주에 넘어가도 입고는 모자란 주에 남는다(ADR 0041).
+   */
+  receiptWeek: string;
 };
 
 export type MrpItemPlan = {
@@ -200,9 +218,27 @@ const byCode = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 /**
  * MRP — MPS 수량을 완제품 계획오더로 두고, 생산 계획오더는 시작일에 적용되는 바로 아래 BOM 줄로 자품목 총소요를 낸다.
  * 품목은 저단계 코드가 얕은 것부터(같은 단계는 품목코드 차례) 총소요가 다 모인 뒤 한 번 넷팅한다. 총소요는 분수로 모아 품목 × 주에서 한 번 올린다.
+ * 날짜는 생산이면 근무 캘린더의 근무일(productionScheduleOf), 구매면 달력일(scheduleOf)로 센다. 넷팅 주 · MPS 주 · 입고 주(receiptWeek)는
+ * 완성일이 휴무로 다른 주에 넘어가도 그대로다. 근무일을 못 찾으면 NoWorkdayError 를 던진다.
  */
 export function planMrp(input: MrpInput): MrpPlan {
-  const { today, dueWeekday, weeks, items, bomLines, available, mps } = input;
+  const { today, dueWeekday, weeks, items, bomLines, available, mps, calendar } = input;
+  /**
+   * 생산 계획오더가 하나라도 있을 때 한 번 확인한다 — 실행한 날 이후 첫 근무일이 마지막 계획 주(그 주 일요일) 뒤면 생산 시작일이 전부
+   * 계획 기간 밖이라 자품목 총소요가 넷팅을 못 만난다. 그대로 두면 자재가 조용히 빠지므로 근무일이 없을 때와 같게 거절한다.
+   */
+  let horizonChecked = false;
+  const checkHorizon = () => {
+    if (horizonChecked) return;
+    horizonChecked = true;
+    const lastWeek = weeks[weeks.length - 1];
+    if (lastWeek !== undefined && workdayOnOrAfter(calendar, today) > addDays(lastWeek, 6)) throw new NoWorkdayError();
+  };
+  const scheduleFor = (item: MrpItem, due: string): Schedule => {
+    if (item.procurement !== "MAKE") return scheduleOf(due, item.leadTimeDays, today);
+    checkHorizon();
+    return productionScheduleOf(due, item.leadTimeDays, today, calendar);
+  };
   const itemById = new Map(items.map((i) => [i.id, i]));
   const itemOf = (id: number): MrpItem => {
     const found = itemById.get(id);
@@ -225,7 +261,13 @@ export function planMrp(input: MrpInput): MrpPlan {
    * 계획오더 하나를 내고, 생산이면 그 시작일에 적용되는 바로 아래 줄로 자품목 총소요를 더한다.
    * 자품목마다 이 계획오더의 소요 하나를 따로 쌓는다(같은 자품목이 두 줄이면 합친다). 완제품이면 MPS 칸(주 · 고정)을 남긴다.
    */
-  const place = (item: MrpItem, qty: Milli, schedule: Schedule, mps: { week: string; fixed: boolean } | null) => {
+  const place = (
+    item: MrpItem,
+    qty: Milli,
+    schedule: Schedule,
+    receiptWeek: string,
+    mps: { week: string; fixed: boolean } | null,
+  ) => {
     const order: MrpOrder = {
       ...schedule,
       itemId: item.id,
@@ -234,6 +276,7 @@ export function planMrp(input: MrpInput): MrpPlan {
       noBom: false,
       mpsWeek: mps?.week ?? null,
       mpsFixed: mps?.fixed ?? null,
+      receiptWeek,
     };
     if (item.procurement === "MAKE") {
       const start = schedule.startDate;
@@ -282,10 +325,7 @@ export function planMrp(input: MrpInput): MrpPlan {
   for (const r of mps) {
     if (r.qty <= ZERO) continue;
     const item = itemOf(r.itemId);
-    place(item, r.qty, scheduleOf(dueDateOf(r.week, dueWeekday), item.leadTimeDays, today), {
-      week: r.week,
-      fixed: r.fixed,
-    });
+    place(item, r.qty, scheduleFor(item, dueDateOf(r.week, dueWeekday)), r.week, { week: r.week, fixed: r.fixed });
     mpsOrdered.add(item.id);
   }
   for (const id of mpsOrdered) {
@@ -313,7 +353,7 @@ export function planMrp(input: MrpInput): MrpPlan {
     for (const w of netItem({ weeks, available: avail, safety, minLot, multiple, decimals, gross: rounded })) {
       if (w.receipt <= ZERO) continue;
       const due = w.earliestNeed ?? dueDateOf(w.week, dueWeekday);
-      receipts.push(place(item, w.receipt, scheduleOf(due, item.leadTimeDays, today), null));
+      receipts.push(place(item, w.receipt, scheduleFor(item, due), w.week, null));
     }
     const placed = receipts.length > 0;
     pegSources.push({ item, available: avail, safety, receipts });

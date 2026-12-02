@@ -22,6 +22,19 @@ export const toMs = (date: string): number => {
 /** 밀리초 → UTC 날짜 `YYYY-MM-DD`. */
 export const fromMs = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
+/** 요일 이름 — 1(월) ~ 7(일) 의 차례대로(완성일 기준 요일 `dueWeekday - 1` 로 찾는다). */
+export const WEEKDAY_NAMES = ["월", "화", "수", "목", "금", "토", "일"] as const;
+
+/** date 에서 n일 뒤(음수는 앞). */
+export function addDays(date: string, n: number): string {
+  return fromMs(toMs(date) + n * DAY_MS);
+}
+
+/** to − from (일). */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((toMs(to) - toMs(from)) / DAY_MS);
+}
+
 /** `YYYY-MM-DD` 이고 달력에 있는 월요일인가. */
 export function isMonday(date: string): boolean {
   const ms = toMs(date);

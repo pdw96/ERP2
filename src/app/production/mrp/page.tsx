@@ -22,6 +22,7 @@ import { MrpOrders } from "./mrp-orders";
 import { MrpPeg } from "./mrp-peg";
 import { MrpRun } from "./mrp-run";
 import { koreaMinute, MrpSettingHistory } from "./mrp-setting-history";
+import { LeadTimeNote } from "./lead-time-note";
 import { mrpNotice } from "./notice";
 import { MRP_PATH, mrpGridHref, mrpPegHref, type MrpView } from "./paths";
 
@@ -43,6 +44,7 @@ export default function MrpPage({ searchParams }: PageProps<"/production/mrp">) 
         MPS 를 BOM 으로 펼쳐 품목마다 주별 계획오더(만들 것 · 살 것)를 냅니다. [MRP 실행]을 누를 때 계산해 저장하고,
         다음 실행 전까지 그대로 보입니다.
       </p>
+      <LeadTimeNote />
       <Suspense fallback={<p className="mt-8 text-muted">불러오는 중입니다.</p>}>
         <Sheet searchParams={searchParams} />
       </Suspense>

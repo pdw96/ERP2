@@ -1,5 +1,4 @@
-import { addDays, WEEKDAY_NAMES } from "./mrp-calc";
-import { fromMs, toMs } from "./weeks";
+import { addDays, fromMs, toMs, WEEKDAY_NAMES } from "./weeks";
 
 // 근무 캘린더 — 쉬는 요일과 날짜별 예외로 그날이 근무일인지 가르고, 근무일을 찾고, 입력을 검사한다.
 // 날짜는 `YYYY-MM-DD` 글자고, 계산은 UTC(Date.UTC)로만 한다. 요일은 1(월) ~ 7(일).
@@ -10,6 +9,9 @@ export type WorkCalendar = {
   /** 날짜 → 근무 여부 예외(true 근무 · false 휴무). */
   days: ReadonlyMap<string, boolean>;
 };
+
+/** 쉬는 요일도 예외도 없는 캘린더 — 날마다 근무일. */
+export const NO_CALENDAR: WorkCalendar = { offWeekdays: [], days: new Map() };
 
 /** 근무일을 찾으려 하루씩 옮기는 가장 큰 횟수 — 근무일을 만날 때마다 다시 센다(연이어 근무일이 없는 날의 수). */
 export const WORKDAY_SEARCH_LIMIT = 400;

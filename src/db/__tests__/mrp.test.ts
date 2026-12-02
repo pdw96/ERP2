@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { asc, count, eq, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, eq, sql, type SQL } from "drizzle-orm";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { limitMessage } from "@/db/master-shared";
 import { mpsSupply } from "@/db/mps";
@@ -24,8 +24,9 @@ import {
   saveMrpSettings,
 } from "@/db/mrp";
 import { resetToSample } from "@/db/reset";
-import { items, mrpPegs, mrpPlannedOrders, mrpRuns } from "@/db/schema";
+import { items, mrpPegs, mrpPlannedOrders, mrpRunItems, mrpRuns } from "@/db/schema";
 import type { Db } from "@/db/types";
+import { saveCalendarDay, saveOffWeekdays } from "@/db/work-calendar";
 import { addDays, WEEKDAY_NAMES } from "@/lib/mrp-calc";
 import { milliOf } from "@/db/stock";
 import { addWeeks, mondayOf } from "@/lib/weeks";
@@ -138,8 +139,8 @@ describe("DB 의 제약", () => {
       sql`insert into mrp_runs (ran_at, run_date, due_weekday, seq_end, order_count) values (now(), '2026-11-24', 1, 0, 0)`,
     );
     const bad = await rejection(
-      db.execute(sql`insert into mrp_planned_orders (run_id, number, kind, item_id, qty, unit, decimals, due_date, planned_start, start_date, late_days)
-        values (1, 'PL-2026-1', 'MAKE', 1, 1, 'EA', 0, '2026-11-24', '2026-11-24', '2026-11-24', 0)`),
+      db.execute(sql`insert into mrp_planned_orders (run_id, number, kind, item_id, qty, unit, decimals, due_date, planned_start, start_date, late_days, receipt_week)
+        values (1, 'PL-2026-1', 'MAKE', 1, 1, 'EA', 0, '2026-11-24', '2026-11-24', '2026-11-24', 0, '2026-11-23')`),
     );
     expect(bad.constraint).toBe("mrp_planned_orders_number_format");
   });
@@ -149,11 +150,16 @@ describe("DB 의 제약", () => {
       sql`insert into mrp_runs (ran_at, run_date, due_weekday, seq_end, order_count) values (now(), '2026-11-24', 1, 0, 0)`,
     );
     const order = (kind: string, qty: number, late: number) =>
-      db.execute(sql`insert into mrp_planned_orders (run_id, number, kind, item_id, qty, unit, decimals, due_date, planned_start, start_date, late_days)
-        values (1, 'PL-20261124-001', ${kind}, 1, ${qty}, 'EA', 0, '2026-11-24', '2026-11-24', '2026-11-24', ${late})`);
+      db.execute(sql`insert into mrp_planned_orders (run_id, number, kind, item_id, qty, unit, decimals, due_date, planned_start, start_date, late_days, receipt_week)
+        values (1, 'PL-20261124-001', ${kind}, 1, ${qty}, 'EA', 0, '2026-11-24', '2026-11-24', '2026-11-24', ${late}, '2026-11-23')`);
     expect((await rejection(order("X", 1, 0))).constraint).toBe("mrp_planned_orders_kind");
     expect((await rejection(order("MAKE", 0, 0))).constraint).toBe("mrp_planned_orders_qty");
     expect((await rejection(order("MAKE", 1, -1))).constraint).toBe("mrp_planned_orders_late_days");
+    const receiptTue = await rejection(
+      db.execute(sql`insert into mrp_planned_orders (run_id, number, kind, item_id, qty, unit, decimals, due_date, planned_start, start_date, late_days, receipt_week)
+        values (1, 'PL-20261124-001', 'MAKE', 1, 1, 'EA', 0, '2026-11-24', '2026-11-24', '2026-11-24', 0, '2026-11-24')`),
+    );
+    expect(receiptTue.constraint).toBe("mrp_planned_orders_receipt_week_monday");
     const tue = await rejection(
       db.execute(sql`insert into mrp_gross (run_id, item_id, week_start, qty) values (1, 1, '2026-11-24', 1)`),
     );
@@ -177,10 +183,13 @@ type OrderRow = {
   unit: string;
   decimals: number;
   dueDate: string;
+  plannedStart: string;
   startDate: string;
+  receiptWeek: string;
+  leadTimeDays: number;
 };
 
-/** 남은 계획오더 전부 — 번호 차례. */
+/** 남은 계획오더 전부 — 번호 차례. 리드타임은 그 실행이 읽은 값. */
 async function orders(): Promise<OrderRow[]> {
   return db
     .select({
@@ -193,10 +202,17 @@ async function orders(): Promise<OrderRow[]> {
       unit: mrpPlannedOrders.unit,
       decimals: mrpPlannedOrders.decimals,
       dueDate: mrpPlannedOrders.dueDate,
+      plannedStart: mrpPlannedOrders.plannedStart,
       startDate: mrpPlannedOrders.startDate,
+      receiptWeek: mrpPlannedOrders.receiptWeek,
+      leadTimeDays: mrpRunItems.leadTimeDays,
     })
     .from(mrpPlannedOrders)
     .innerJoin(items, eq(items.id, mrpPlannedOrders.itemId))
+    .innerJoin(
+      mrpRunItems,
+      and(eq(mrpRunItems.runId, mrpPlannedOrders.runId), eq(mrpRunItems.itemId, mrpPlannedOrders.itemId)),
+    )
     .orderBy(asc(mrpPlannedOrders.number));
 }
 
@@ -225,9 +241,8 @@ describe("[MRP 실행]", () => {
     const supply = (await mpsSupply(db, addWeeks(W0, 51), TODAY)).filter((s) => s.item === "FG-0001");
     expect(supply.length).toBeGreaterThan(0);
     const fg = (await orders()).filter((o) => o.code === "FG-0001").sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-    expect(fg.map((o) => [mondayOf(o.dueDate), o.qty, o.kind])).toEqual(
-      supply.map((s) => [s.week, Number(s.qty), "MAKE"]),
-    );
+    // 주는 입고 주 — 완성일이 휴무로 다른 주에 넘어가도 MPS 주다(샘플 MPS 는 2026-12 까지라 이 시험에서 샘플 휴무가 날짜를 옮기진 않는다).
+    expect(fg.map((o) => [o.receiptWeek, o.qty, o.kind])).toEqual(supply.map((s) => [s.week, Number(s.qty), "MAKE"]));
   });
 
   it("그날 첫 실행은 PL-20261124-001 부터 빈틈없이 — 차례는 시작일 · 품목 코드 · 완성일", async () => {
@@ -374,6 +389,130 @@ describe("[MRP 실행]", () => {
     await db.execute(sql`update unit_specs set decimals = ${rm.decimals === 3 ? 0 : 3} where unit = ${rm.unit}`);
     const after = (await orders()).find((o) => o.number === rm.number)!;
     expect([after.unit, after.decimals]).toEqual([rm.unit, rm.decimals]);
+  });
+});
+
+// ── [MRP 실행] 근무 캘린더 ─────────────────────────────────
+
+describe("[MRP 실행] 근무 캘린더", () => {
+  // 샘플의 휴무 가운데 실행 범위(2026-11-23 ~ 52주)에 드는 날.
+  const HOLIDAYS = ["2027-02-07", "2027-08-02", "2027-08-03", "2027-08-04", "2027-09-15"];
+  const onHoliday = (o: OrderRow, days: string[]) => days.includes(o.dueDate) || days.includes(o.startDate);
+  const makeOn = (list: OrderRow[], days: string[]) => list.filter((o) => o.kind === "MAKE" && onHoliday(o, days));
+  const NO_WORKDAY = "근무 캘린더에 근무일이 없습니다";
+  /** FG-0001 의 그 주 MPS 를 고정 수량으로 — 샘플 판매계획이 닿지 않는 먼 주(휴무가 든 주)에 공급을 둔다. */
+  const fixMps = (week: string, qty: number) =>
+    db.execute(
+      sql`insert into mps_fixed (item_id, week_start, qty, fixed_at) select id, ${week}, ${qty}, now() from items where code = 'FG-0001'`,
+    );
+  const holiday = async (date: string) =>
+    expect(await saveCalendarDay(db, { date, working: "0", name: "" }, TODAY)).toEqual({ ok: true, changed: true });
+
+  it("되돌린 샘플 — 생산 계획오더의 완성일 · 시작일은 샘플 휴무가 아니다(캘린더가 없으면 휴무에 걸린다)", async () => {
+    await fixMps("2027-08-02", 500); // 기준 요일 월요일 — 설비 정기보수 첫날
+    await db.execute(sql`delete from work_calendar_days`);
+    await ran();
+    expect(makeOn(await orders(), HOLIDAYS).length).toBeGreaterThan(0);
+
+    await resetToSample(db, TODAY);
+    await fixMps("2027-08-02", 500);
+    await ran();
+    const list = await orders();
+    expect(list.filter((o) => o.kind === "MAKE").length).toBeGreaterThan(0);
+    expect(makeOn(list, HOLIDAYS)).toEqual([]);
+    // 되돌림이 실행해 둔 결과도 휴무에 걸리지 않는다.
+    await resetToSample(db, TODAY);
+    expect(makeOn(await orders(), HOLIDAYS)).toEqual([]);
+  });
+
+  it("예외 휴무(2026-12-01 · 02)를 저장하고 실행하면 그날이 완성 · 시작일인 생산 계획오더가 없고, 시작은 앞 근무일로 간다", async () => {
+    const days = ["2026-12-01", "2026-12-02"];
+    await ran();
+    const sf = (list: OrderRow[]) => list.find((o) => o.code === "SF-0001" && o.dueDate === "2026-12-03")!;
+    // 휴무 전 — SF-0001 은 12-03 완성, 1 근무일 앞 12-02 시작
+    expect(sf(await orders())).toMatchObject({ startDate: "2026-12-02" });
+    expect(makeOn(await orders(), days).length).toBeGreaterThan(0);
+    for (const d of days) await holiday(d);
+    await ran();
+    const list = await orders();
+    expect(makeOn(list, days)).toEqual([]);
+    // 12-02 · 12-01 이 휴무 → 1 근무일 앞은 11-30
+    expect(sf(list)).toMatchObject({ kind: "MAKE", startDate: "2026-11-30" });
+  });
+
+  it("구매 계획오더는 시작 = 완성 − 리드타임(달력일) 그대로다 — 휴무에 걸려도 옮기지 않는다", async () => {
+    await saveOffWeekdays(db, ["6", "7"]);
+    await holiday(TODAY); // 실행한 날이 휴무 — 생산은 다음 근무일로 가고, 구매는 오늘 그대로다
+    await ran();
+    const list = await orders();
+    const buy = list.filter((o) => o.kind === "BUY");
+    expect(buy.length).toBeGreaterThan(0);
+    for (const o of buy) expect(o.plannedStart).toBe(addDays(o.dueDate, -o.leadTimeDays));
+    expect(buy.some((o) => o.dueDate === TODAY && o.startDate === TODAY)).toBe(true);
+    expect(makeOn(list, [TODAY])).toEqual([]);
+    // 쉬는 요일(토 · 일)에 완성 · 시작이 걸린 생산 계획오더는 없다.
+    const weekend = (d: string) => [6, 0].includes(new Date(`${d}T00:00:00Z`).getUTCDay());
+    expect(list.filter((o) => o.kind === "MAKE" && (weekend(o.dueDate) || weekend(o.startDate)))).toEqual([]);
+  });
+
+  it("근무일을 400일 넘게 못 찾으면 「근무 캘린더에 근무일이 없습니다」로 거절하고 지난 결과가 그대로다", async () => {
+    const before = await orders();
+    const runsBefore = await runs();
+    expect(before.length).toBeGreaterThan(0);
+    expect(await saveOffWeekdays(db, ["1", "2", "3", "4", "5", "6"])).toEqual({ ok: true, changed: true });
+    await db.execute(
+      sql`insert into work_calendar_days (day, working)
+        select d::date, false from generate_series('2026-11-24'::date, '2028-12-31'::date, interval '1 day') d
+        where extract(isodow from d) = 7
+        on conflict (day) do update set working = false, name = null`,
+    );
+    expect(await runMrp(db, NOW)).toEqual({ ok: false, formError: NO_WORKDAY });
+    expect(await orders()).toEqual(before);
+    expect(await runs()).toEqual(runsBefore);
+  });
+
+  it("품목별 표 — 기준 요일 월요일이 휴무여서 완성일이 전 주 일요일이어도 완제품 입고는 MPS 주에 보인다", async () => {
+    await holiday("2026-11-30"); // 쉬는 요일 없음 · 기준 요일 월
+    await ran();
+    const supply = (await mpsSupply(db, addWeeks(W0, 51), TODAY)).filter((s) => s.item === "FG-0001");
+    const mpsQty = (w: string) => supply.find((s) => s.week === w)!.qty;
+    const W1 = addWeeks(W0, 1);
+    const fg = (await orders()).find((o) => o.code === "FG-0001" && o.receiptWeek === W1)!;
+    expect(fg).toMatchObject({ dueDate: "2026-11-29", startDate: "2026-11-26" });
+    expect(mondayOf(fg.dueDate)).toBe(W0);
+
+    const row = (await openMrpGrid(db, W0)).rows.find((r) => r.item.code === "FG-0001")!;
+    expect(row.cells[W0].receipt).toBe(mpsQty(W0));
+    expect(row.cells[W1].receipt).toBe(mpsQty(W1));
+  });
+
+  it("품목별 표 — 샘플 휴무 2027-08-02(월)의 완제품 입고도 MPS 주에 보인다(완성일 2027-08-01)", async () => {
+    const week = "2027-08-02";
+    await fixMps(week, 500);
+    await ran();
+    const fg = (await orders()).find((o) => o.code === "FG-0001" && o.receiptWeek === week)!;
+    expect(fg).toMatchObject({ dueDate: "2027-08-01", qty: 500 });
+    const g = await openMrpGrid(db, parseMrpGridFrom(addWeeks(W0, 26), W0));
+    expect(g.weeks).toContain(week);
+    const row = g.rows.find((r) => r.item.code === "FG-0001")!;
+    expect(row.cells[week].receipt).toBe("500");
+    expect(row.cells[addWeeks(week, -1)].receipt).toBeNull();
+  });
+
+  it("품목별 표 — 생산 반제품의 완성일이 휴무로 다음 주에 가도 입고는 모자란 주에 보인다", async () => {
+    // 오늘(11-24) ~ 11-29 휴무 → 첫 근무일 11-30(다음 주). 반제품의 안전재고를 키워 이번 주에 모자라게 한다.
+    for (const date of ["2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28", "2026-11-29"]) {
+      await holiday(date);
+    }
+    await db.execute(sql`update items set safety_stock = 999999 where code = 'SF-0001'`);
+    await ran();
+    const order = (await orders()).find((o) => o.code === "SF-0001" && o.receiptWeek === W0)!;
+    expect(order).toMatchObject({ kind: "MAKE", dueDate: "2026-11-30" });
+
+    const row = (await openMrpGrid(db, W0)).rows.find((r) => r.item.code === "SF-0001")!;
+    expect(milliOf(row.cells[W0].receipt!)).toBe(milliOf(String(order.qty)));
+    // 예상재고가 이번 주에 안전재고를 채운다 — 입고가 모자란 주에 들었다.
+    expect(milliOf(row.cells[W0].projected!)).toBeGreaterThanOrEqual(milliOf("999999"));
   });
 });
 

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
+import * as mrpCalc from "../mrp-calc";
 import {
+  addDays,
   addWeeks,
+  daysBetween,
   isEditableWeek,
   isMonday,
   isoWeekOf,
@@ -11,9 +14,21 @@ import {
   thisWeekOf,
   weekLabel,
   weekRange,
+  WEEKDAY_NAMES,
 } from "../weeks";
 
 const THIS = "2026-11-16";
+
+describe("날짜 · 요일 이름", () => {
+  it("addDays · daysBetween · WEEKDAY_NAMES 는 여기에 있고, mrp-calc 는 같은 것을 다시 내보낸다", () => {
+    expect(addDays("2026-12-31", 1)).toBe("2027-01-01");
+    expect(daysBetween("2026-11-21", "2026-11-24")).toBe(3);
+    expect(WEEKDAY_NAMES).toEqual(["월", "화", "수", "목", "금", "토", "일"]);
+    expect(mrpCalc.addDays).toBe(addDays);
+    expect(mrpCalc.daysBetween).toBe(daysBetween);
+    expect(mrpCalc.WEEKDAY_NAMES).toBe(WEEKDAY_NAMES);
+  });
+});
 
 describe("mondayOf", () => {
   it("그 날이 든 주의 월요일을 준다", () => {

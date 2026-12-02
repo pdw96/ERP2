@@ -39,6 +39,23 @@ const radio = (name: string) => screen.getByRole("radio", { name }) as HTMLInput
 const box = (name: string) => screen.getByRole("checkbox", { name }) as HTMLInputElement;
 
 describe("품목 등록 화면", () => {
+  it("리드타임 칸 옆에 세는 법을 알린다 — 생산은 근무 캘린더의 근무일, 구매는 달력일", () => {
+    render(
+      <ItemForm
+        mode="create"
+        action={vi.fn()}
+        units={units}
+        classes={classes}
+        rules={rules}
+        warehouses={warehouses}
+        initial={blank}
+        previewCodes={preview}
+      />,
+    );
+    expect(screen.getByText("0 ~ 365 · 생산은 근무 캘린더의 근무일, 구매는 달력일")).toBeInTheDocument();
+    expect(screen.getByLabelText(/리드타임/)).toHaveValue("0");
+  });
+
   it("유형을 고르면 조달구분 · 검사 대상의 기본값과 붙을 코드가 보인다", () => {
     render(
       <ItemForm
